@@ -4369,6 +4369,24 @@ static status_t caam_hash_schedule_input_data(CAAM_Type *base,
         descriptor[11] = ADD_OFFSET(descriptor[13]); /* always halt with status 0x0 (normal) */
     }
 
+    /* BITTWARE: the descriptor and the hash context live in cacheable memory and CAAM reads
+     * them by bus master, so they must be visible to the DMA before the job is queued. The
+     * stock driver only does cache maintenance on the paths that read CAAM output back
+     * (DCACHE_InvalidateByRange once a job completes); the hash input path has none, so a dirty
+     * D-cache line hands CAAM a stale descriptor. We run CAAM hashing
+     * (CONFIG_CRYPTO_MCUX_CAAM) on the RT1165 CM7 with the D-cache enabled, so clean before the
+     * ring add. Carried from the v3.6.0 fork - re-check each rebase whether upstream has added
+     * maintenance here.
+     *
+     * Guarded because L1CACHE_CleanInvalidateDCache() is specific to the armv7-m7 cache driver;
+     * the LMEM driver used on the CM4 exposes only the ByRange form. The CM4 is deliberately
+     * left unhandled rather than given untested range arithmetic - the BMC runs CAAM on the CM7
+     * only. A whole-cache clean is coarse but unconditionally correct, which is why it is kept
+     * in preference to the portable DCACHE_CleanInvalidateByRange(). */
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    L1CACHE_CleanInvalidateDCache();
+#endif
+
     return caam_in_job_ring_add(base, handle->jobRing, &descriptor[0]);
 }
 
